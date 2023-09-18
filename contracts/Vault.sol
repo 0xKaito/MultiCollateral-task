@@ -15,8 +15,8 @@ contract Vault is ERC20 {
     IWETH9 WETH9;
     IERC20 usdttoken;
     IERC20 btcToken;
-    AggregatorV3Interface immutable internal priceFeedETH;
-    AggregatorV3Interface immutable internal priceFeedBTC;
+    AggregatorV3Interface constant internal PriceFeedETH = AggregatorV3Interface(0x694AA1769357215DE4FAC081bf1f309aDC325306);
+    AggregatorV3Interface constant internal PriceFeedBTC = AggregatorV3Interface(0x1b44F3514812d835EB1BDB0acB33d3fA3351Ee43);
 
     struct UserInfo {
         uint256 averageDepositEthPrice;
@@ -35,9 +35,6 @@ contract Vault is ERC20 {
     mapping (address => UserInfo) user;
 
     constructor(address _usdttoken, address _WETH9, address _btcToken) ERC20("MyToken", "MTK") {
-        priceFeedETH = AggregatorV3Interface(0x694AA1769357215DE4FAC081bf1f309aDC325306);
-        priceFeedBTC = AggregatorV3Interface(0x1b44F3514812d835EB1BDB0acB33d3fA3351Ee43);
-        
         WETH9 = IWETH9(_WETH9);
         usdttoken = IERC20(_usdttoken);
         btcToken = IERC20(_btcToken);
@@ -48,31 +45,35 @@ contract Vault is ERC20 {
     }
 
     function depositEth(uint256 _amount) external returns(uint256){
-        uint256 ethPrice = _getPrice(priceFeedETH);
+        uint256 ethPrice = _getPrice(PriceFeedETH);
         return _depositFrom(_amount, ethPrice, usdttoken, AssetType.Eth);
     }
 
     function depositBtc(uint256 _amount) external returns(uint256){
-        uint256 btcPrice = _getPrice(priceFeedBTC);
+        uint256 btcPrice = _getPrice(PriceFeedBTC);
         return _depositFrom(_amount, btcPrice, btcToken, AssetType.Btc);
     }
 
-    function withdraw(uint256 _amount, IERC20 _token, AssetType asset) external {
+    function withdraw(uint256 _amount, AssetType asset) external {
         uint256 _totalliquidity = _totalLiquidity();
         UserInfo storage users = user[msg.sender];
         if (asset == AssetType.Eth) {
             uint256 assetAmount = _lpToAsset(_amount, _totalliquidity, users.averageDepositEthPrice);
             WETH9.withdraw(assetAmount);
+            users.depositEthAmount -= assetAmount;
+            totalEthCollateral -= assetAmount;
         }
         else if (asset == AssetType.Btc) {
             uint256 assetAmount = _lpToAsset(_amount, _totalliquidity, users.averageDepositBtcPrice);
-            users.depositEthAmount -= assetAmount;
-            _token.transfer(msg.sender, assetAmount);
+            users.depositBtcAmount -= assetAmount;
+            btcToken.transfer(msg.sender, assetAmount);
+            totalBtcCollateral -= assetAmount;
         }
         else {
             uint256 assetAmount = _lpToAsset(_amount, _totalliquidity, 1);
             users.depositUsdtAmount -= assetAmount;
-            _token.transfer(msg.sender, assetAmount);
+            usdttoken.transfer(msg.sender, assetAmount);
+            totalUSDTCollateral -= assetAmount;
         }
         _burn(msg.sender, _amount);
     }
@@ -82,8 +83,8 @@ contract Vault is ERC20 {
         mintAmount = _amount * _price/ _totalliquidity;
         UserInfo storage users = user[msg.sender];
         if (asset == AssetType.Eth) {
-            users.depositEthAmount += _amount;
             users.averageDepositEthPrice = _calculateAveragePrice(users.averageDepositEthPrice, users.depositEthAmount, _amount, _price);
+            users.depositEthAmount += _amount;
             totalEthCollateral += _amount;
             WETH9.deposit{ value: _amount }();
         }
@@ -106,7 +107,7 @@ contract Vault is ERC20 {
     }
 
     function _calculateAveragePrice(uint256 averageDepositEthPrice, uint256 depositEthAmount, uint256 _amount, uint256 _price) internal pure returns(uint256) {
-        return averageDepositEthPrice = (averageDepositEthPrice * depositEthAmount + _amount * _price) / _amount + depositEthAmount;
+        return (averageDepositEthPrice * depositEthAmount + _amount * _price) / _amount + depositEthAmount;
     }
 
     function _getPrice(AggregatorV3Interface priceFeed) internal view returns (uint256) {
@@ -115,8 +116,8 @@ contract Vault is ERC20 {
     }
 
     function _totalLiquidity() internal view returns(uint256) {
-        uint256 ethPrice = _getPrice(priceFeedETH);
-        uint256 btcPrice = _getPrice(priceFeedBTC);
+        uint256 ethPrice = _getPrice(PriceFeedETH);
+        uint256 btcPrice = _getPrice(PriceFeedBTC);
         return (totalEthCollateral * ethPrice + totalBtcCollateral * btcPrice + totalUSDTCollateral);
     }
 }
