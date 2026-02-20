@@ -57,6 +57,7 @@ contract Vault is ERC20 {
     function withdraw(uint256 _amount, AssetType asset) external {
         uint256 _totalliquidity = _totalLiquidity();
         UserInfo storage users = user[msg.sender];
+        
         if (asset == AssetType.Eth) {
             uint256 assetAmount = _lpToAsset(_amount, _totalliquidity, users.averageDepositEthPrice);
             WETH9.withdraw(assetAmount);
@@ -75,13 +76,15 @@ contract Vault is ERC20 {
             usdttoken.transfer(msg.sender, assetAmount);
             totalUSDTCollateral -= assetAmount;
         }
+        
         _burn(msg.sender, _amount);
     }
 
     function _depositFrom(uint256 _amount, uint256 _price, IERC20 _token, AssetType asset) internal returns (uint256 mintAmount) {
         uint256 _totalliquidity = _totalLiquidity();
-        mintAmount = _amount * _price/ _totalliquidity;
+        mintAmount = _amount * _price / _totalliquidity;
         UserInfo storage users = user[msg.sender];
+        
         if (asset == AssetType.Eth) {
             users.averageDepositEthPrice = _calculateAveragePrice(users.averageDepositEthPrice, users.depositEthAmount, _amount, _price);
             users.depositEthAmount += _amount;
@@ -89,9 +92,9 @@ contract Vault is ERC20 {
             WETH9.deposit{ value: _amount }();
         }
         else if (asset == AssetType.Btc) {
-            users.depositEthAmount += _amount;
+            users.depositBtcAmount += _amount;
             totalBtcCollateral += _amount;
-            users.averageDepositEthPrice = _calculateAveragePrice(users.averageDepositEthPrice, users.depositEthAmount, _amount, _price);
+            users.averageDepositBtcPrice = _calculateAveragePrice(users.averageDepositBtcPrice, users.depositBtcAmount, _amount, _price);
             _token.transferFrom(msg.sender, address(this), _amount);
         }
         else {
@@ -99,6 +102,7 @@ contract Vault is ERC20 {
             totalUSDTCollateral += _amount;
             _token.transferFrom(msg.sender, address(this), _amount);
         }
+        
         _mint(msg.sender, mintAmount);
     }
 
@@ -106,8 +110,8 @@ contract Vault is ERC20 {
         assetAmount = _amount * _totalliquidity / averageDepositPrice;
     }
 
-    function _calculateAveragePrice(uint256 averageDepositEthPrice, uint256 depositEthAmount, uint256 _amount, uint256 _price) internal pure returns(uint256) {
-        return (averageDepositEthPrice * depositEthAmount + _amount * _price) / _amount + depositEthAmount;
+    function _calculateAveragePrice(uint256 averageDepositPrice, uint256 depositAmount, uint256 _amount, uint256 _price) internal pure returns(uint256) {
+        return (averageDepositPrice * depositAmount + _amount * _price) / (depositAmount + _amount);
     }
 
     function _getPrice(AggregatorV3Interface priceFeed) internal view returns (uint256) {
